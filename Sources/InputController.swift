@@ -55,6 +55,11 @@ final class PencilSinhalaController: IMKInputController {
 
         currentClient = sender as AnyObject?
 
+        // Let raw English pass through when typing into Singlish-key / tester fields inside our own Settings window
+        if SettingsWindowController.shared.shouldBypassIME() {
+            return false
+        }
+
         // Let Command, Control, and Option shortcuts pass directly to macOS / host app
         let mods = event.modifierFlags.intersection([.command, .control, .option])
         if !mods.isEmpty {
@@ -262,6 +267,7 @@ final class PencilSinhalaController: IMKInputController {
             action: #selector(selectUnicodeMode(_:)),
             keyEquivalent: ""
         )
+        unicodeItem.target = self
         unicodeItem.state = prefs.outputMode == .unicode ? .on : .off
         m.addItem(unicodeItem)
 
@@ -270,6 +276,7 @@ final class PencilSinhalaController: IMKInputController {
             action: #selector(selectFMMode(_:)),
             keyEquivalent: ""
         )
+        fmItem.target = self
         fmItem.state = prefs.outputMode == .fm ? .on : .off
         m.addItem(fmItem)
 
@@ -280,6 +287,7 @@ final class PencilSinhalaController: IMKInputController {
             action: #selector(selectClassicInline(_:)),
             keyEquivalent: ""
         )
+        classicItem.target = self
         classicItem.state = prefs.inlineMode == .singlish ? .on : .off
         m.addItem(classicItem)
 
@@ -288,6 +296,7 @@ final class PencilSinhalaController: IMKInputController {
             action: #selector(selectLiveInline(_:)),
             keyEquivalent: ""
         )
+        liveItem.target = self
         liveItem.state = prefs.inlineMode == .liveSinhala ? .on : .off
         m.addItem(liveItem)
 
@@ -295,9 +304,10 @@ final class PencilSinhalaController: IMKInputController {
 
         let settingsItem = NSMenuItem(
             title: "Settings & Custom Mappings…",
-            action: #selector(showPreferences(_:)),
-            keyEquivalent: ","
+            action: #selector(openSettingsWindow(_:)),
+            keyEquivalent: ""
         )
+        settingsItem.target = self
         m.addItem(settingsItem)
 
         let helpItem = NSMenuItem(
@@ -305,6 +315,7 @@ final class PencilSinhalaController: IMKInputController {
             action: #selector(openKeymapSheet(_:)),
             keyEquivalent: ""
         )
+        helpItem.target = self
         m.addItem(helpItem)
 
         let clearItem = NSMenuItem(
@@ -312,6 +323,7 @@ final class PencilSinhalaController: IMKInputController {
             action: #selector(clearLearned(_:)),
             keyEquivalent: ""
         )
+        clearItem.target = self
         clearItem.isEnabled = engine.learnedWordCount > 0
         m.addItem(clearItem)
 
@@ -334,6 +346,10 @@ final class PencilSinhalaController: IMKInputController {
         prefs.inlineMode = .liveSinhala
     }
 
+    @objc private func openSettingsWindow(_ sender: Any?) {
+        SettingsWindowController.shared.show()
+    }
+
     @objc override func showPreferences(_ sender: Any!) {
         SettingsWindowController.shared.show()
     }
@@ -344,8 +360,9 @@ final class PencilSinhalaController: IMKInputController {
 
     @objc private func openKeymapSheet(_ sender: Any?) {
         if let existing = Self.keymapWindow {
-            existing.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
+            existing.makeKeyAndOrderFront(nil)
+            existing.orderFrontRegardless()
             return
         }
 
@@ -406,7 +423,8 @@ final class PencilSinhalaController: IMKInputController {
         scroll.documentView = textView
         win.contentView?.addSubview(scroll)
         Self.keymapWindow = win
-        win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        win.makeKeyAndOrderFront(nil)
+        win.orderFrontRegardless()
     }
 }

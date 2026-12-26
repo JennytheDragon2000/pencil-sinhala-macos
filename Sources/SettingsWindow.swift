@@ -58,10 +58,24 @@ final class SettingsWindowController: NSWindowController, NSTableViewDataSource,
     }
 
     func show() {
-        refreshAll()
-        window?.center()
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self, let win = self.window else { return }
+            self.refreshAll()
+            win.center()
+            NSApp.activate(ignoringOtherApps: true)
+            win.makeKeyAndOrderFront(nil)
+            win.orderFrontRegardless()
+        }
+    }
+
+    /// Pass raw English through when typing into Singlish-only fields inside our own Settings window.
+    func shouldBypassIME() -> Bool {
+        guard let win = window, win.isVisible, win.isKeyWindow else { return false }
+        guard let editor = win.firstResponder as? NSTextView,
+              let delegateField = editor.delegate as? NSTextField else {
+            return false
+        }
+        return delegateField === keyField || delegateField === testInputField
     }
 
     // MARK: - UI Construction
