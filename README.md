@@ -10,6 +10,7 @@ Built as a **Universal Binary** (Apple Silicon M1/M2/M3/M4 + Intel Macs, macOS 1
 - **Unicode + FM Abhaya (Office Mode)**: Toggle between standard Unicode Sinhala and Wijesekara-based **FM Abhaya / FMDerana** (for Photoshop, Premiere, Word) right from the **`ප`** menu bar icon.
 - **Classic Pencil vs. Live Sinhala Preview**: Switch inline preview styles anytime from the menu bar dropdown.
 - **Smart Suggestions & Word Learning**: Handles Rakaransaya (`්‍ර`), Yansaya (`්‍ය`), Repaya (`ර්‍`), Sanyaka (`ඟ ඬ ඳ ඹ`), and automatically remembers your preferred candidate spellings.
+- **Built-in Settings & Keymap Editor**: Click the **`ප`** menu bar icon → **Settings & Custom Mappings…** to tweak letter defaults (`d`, `D`, `t`, `l`, `ee`, `oo`) or add/edit custom consonant, vowel, and word overrides live — with a built-in preview tester and direct JSON file editing (`~/Library/Application Support/PencilSinhala/custom_mappings.json`).
 
 ---
 
@@ -40,9 +41,10 @@ cd pencil-sinhala-macos
 | --- | --- |
 | `Ctrl + Space` or `🌐` | Switch between English (`ABC`) and **Pencil Sinhala** |
 | `Space` or `Enter` | Commit the highlighted Sinhala word |
+| `Shift + Space` | Commit the **raw English word + space** without switching keyboards |
+| `Shift + Enter` or `Esc` | Commit the **raw English word** (no trailing space) |
 | `↑` / `↓` / `←` / `→` / `Tab` | Cycle through alternate Sinhala suggestions |
-| `1` – `6` (or click) | Select a numbered suggestion directly |
-| `Esc` | Keep the raw English word without switching layouts |
+| `1` – `6` (or click) | Select a numbered suggestion (last option = English; picking it learns it!) |
 
 ## Uninstall
 Double-click `Uninstall.command` or run:

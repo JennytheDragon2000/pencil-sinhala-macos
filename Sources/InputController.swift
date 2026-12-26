@@ -91,21 +91,33 @@ final class PencilSinhalaController: IMKInputController {
             return true
         }
 
-        // 3. Space (keyCode 49) -> commit selected Sinhala word + space
+        // 3. Space (keyCode 49):
+        //    - Shift + Space -> commit raw English word + space (no keyboard switching!)
+        //    - Space         -> commit selected Sinhala candidate + space
         if keyCode == 49 {
-            commitSelected(trailing: " ", client: sender)
+            if event.modifierFlags.contains(.shift) {
+                commitRawEnglish(trailing: " ", client: sender)
+            } else {
+                commitSelected(trailing: " ", client: sender)
+            }
             return true
         }
 
-        // 4. Return / Enter (keyCode 36 / 76) -> commit selected Sinhala word
+        // 4. Return / Enter (keyCode 36 / 76):
+        //    - Shift + Enter -> commit raw English word
+        //    - Enter         -> commit selected Sinhala candidate
         if keyCode == 36 || keyCode == 76 {
-            commitSelected(trailing: "", client: sender)
+            if event.modifierFlags.contains(.shift) {
+                commitRawEnglish(trailing: "", client: sender)
+            } else {
+                commitSelected(trailing: "", client: sender)
+            }
             return true
         }
 
         // 5. Escape (keyCode 53) -> keep raw English word as typed!
         if keyCode == 53 {
-            commitRawEnglish(client: sender)
+            commitRawEnglish(trailing: "", client: sender)
             return true
         }
 
@@ -227,10 +239,10 @@ final class PencilSinhalaController: IMKInputController {
         textClient.insertText(output, replacementRange: NSRange(location: NSNotFound, length: 0))
     }
 
-    private func commitRawEnglish(client sender: Any!) {
+    private func commitRawEnglish(trailing: String, client sender: Any!) {
         defer { resetState() }
         guard let textClient = sender as? IMKTextInput else { return }
-        textClient.insertText(buffer, replacementRange: NSRange(location: NSNotFound, length: 0))
+        textClient.insertText(buffer + trailing, replacementRange: NSRange(location: NSNotFound, length: 0))
     }
 
     private func resetState() {
@@ -281,6 +293,13 @@ final class PencilSinhalaController: IMKInputController {
 
         m.addItem(.separator())
 
+        let settingsItem = NSMenuItem(
+            title: "Settings & Custom Mappings…",
+            action: #selector(showPreferences(_:)),
+            keyEquivalent: ","
+        )
+        m.addItem(settingsItem)
+
         let helpItem = NSMenuItem(
             title: "Singlish Keymap Cheat Sheet…",
             action: #selector(openKeymapSheet(_:)),
@@ -313,6 +332,10 @@ final class PencilSinhalaController: IMKInputController {
 
     @objc private func selectLiveInline(_ sender: Any?) {
         prefs.inlineMode = .liveSinhala
+    }
+
+    @objc override func showPreferences(_ sender: Any!) {
+        SettingsWindowController.shared.show()
     }
 
     @objc private func clearLearned(_ sender: Any?) {
@@ -351,9 +374,10 @@ final class PencilSinhalaController: IMKInputController {
 
         CONTROLS
         • Space / Enter    Commit Sinhala word
+        • Shift + Space    Commit raw English word + space (no switching!)
+        • Shift + Enter / Esc  Commit raw English word
         • ↑ / ↓ / Tab      Cycle alternate Sinhala suggestions
-        • 1 – 6            Pick numbered suggestion directly
-        • Esc              Keep raw English word (no need to switch!)
+        • 1 – 6            Pick numbered suggestion (last item = English, learns it!)
         • Ctrl + Space / 🌐 Switch between English (ABC) & Pencil Sinhala
 
         VOWELS (ස්වර)
@@ -365,8 +389,8 @@ final class PencilSinhalaController: IMKInputController {
         CONSONANTS (ව්‍යංජන)
         k = ක   kh/K = ඛ   g = ග   gh/G = ඝ   ng/nng = ඟ
         c/ch = ච  chh/C = ඡ  j = ජ  jh/J = ඣ  kn/gn = ඤ / ඥ
-        t = ට   T = ඨ      D = ඩ   DD = ඪ     N = ණ   nnd = ඬ
-        th = ත  Th = ථ     d/dh = ද  Dh = ධ   n = න   nndh = ඳ
+        t = ට   T = ඨ      d = ඩ   D = ඪ      N = ණ   nnd = ඬ
+        th = ත  Th = ථ     dh = ද  Dh = ධ     n = න   nndh = ඳ
         p = ප   ph/P = ඵ   b = බ   bh/B = භ   m = ම   mb/nmb = ඹ
         y = ය   r = ර      l = ල   L = ළ      w/v = ව
         sh = ශ  Sh/S = ෂ   s = ස   h = හ      f = ෆ

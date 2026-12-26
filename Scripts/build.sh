@@ -101,6 +101,7 @@ APP_SOURCES=(
   "$ROOT_DIR/Sources/SinhalaEngine.swift"
   "$ROOT_DIR/Sources/FMConverter.swift"
   "$ROOT_DIR/Sources/CandidatePanel.swift"
+  "$ROOT_DIR/Sources/SettingsWindow.swift"
   "$ROOT_DIR/Sources/InputController.swift"
   "$ROOT_DIR/Sources/main.swift"
 )

@@ -1,5 +1,26 @@
 import Foundation
 
+/// User-editable custom Singlish mapping overrides saved in Application Support/PencilSinhala/custom_mappings.json
+struct CustomMappings: Codable, Equatable {
+    var consonants: [String: String] = [:]
+    var vowels: [String: String] = [:]
+    var vowelSigns: [String: String] = [:]
+    var words: [String: String] = [:]
+}
+
+enum CustomRuleKind: String, CaseIterable {
+    case consonant = "Consonant"
+    case vowel = "Vowel"
+    case word = "Word"
+}
+
+struct CustomRuleEntry: Equatable {
+    let kind: CustomRuleKind
+    let key: String
+    let value: String
+    let secondaryValue: String // For vowels: dependent sign (pilla)
+}
+
 /// Pencil Sinhala (පැන්සල) — Native Swift Phonetic Singlish-to-Sinhala Engine
 final class SinhalaEngine {
     static let shared = SinhalaEngine()
@@ -12,21 +33,21 @@ final class SinhalaEngine {
         var nAsAnusvara = false
         var ndAsSanyaka = false
         var useRepaya = false
-        var dAsRetroflex = false
+        var flipD = false
         var dhAsAspirated = false
-        var tAsDental = false
-        var lAsRetroflex = false
-        var nAsRetroflex = false
+        var flipT = false
+        var flipL = false
+        var flipN = false
         var shAsRetroflex = false
         var mbAsCluster = false
-        var eeAsLongI = false
-        var ooAsLongU = false
+        var flipEE = false
+        var flipOO = false
         var ruAsGataPilla = false
         var noYansaya = false
     }
 
-    // Independent Vowels (Swara) — longest match first
-    private let independentVowels: [(String, String)] = [
+    // Default Independent Vowels (Swara) — longest match first
+    private let defaultIndependentVowels: [(String, String)] = [
         ("aeae", "ඈ"),
         ("\\aa", "ඈ"),
         ("aae", "ඈ"),
@@ -63,8 +84,8 @@ final class SinhalaEngine {
         ("R", "ඍ")
     ]
 
-    // Dependent Vowel Signs (Pili) — longest match first
-    private let vowelSigns: [(String, String)] = [
+    // Default Dependent Vowel Signs (Pili) — longest match first
+    private let defaultVowelSigns: [(String, String)] = [
         ("aeae", "\u{0DD1}"), // ෑ
         ("\\aa", "\u{0DD1}"), // ෑ
         ("aae", "\u{0DD1}"),  // ෑ
@@ -108,8 +129,8 @@ final class SinhalaEngine {
         ("x", "\u{0D82}")    // ං
     ]
 
-    // Consonants — longest match first
-    private let consonants: [(String, String)] = [
+    // Default Consonants — longest match first (UCSC / Windows Pencil standard: d=ඩ, dh=ද, D=ඪ, Dh=ධ)
+    private let defaultConsonants: [(String, String)] = [
         ("nndh", "ඳ"),
         ("nndj", "ඦ"),
         ("nng", "ඟ"),
@@ -153,8 +174,8 @@ final class SinhalaEngine {
         ("J", "ඣ"),
         ("t", "ට"),
         ("T", "ඨ"),
-        ("d", "ද"),
-        ("D", "ඩ"),
+        ("d", "ඩ"),
+        ("D", "ඪ"),
         ("n", "න"),
         ("N", "ණ"),
         ("p", "ප"),
@@ -575,9 +596,16 @@ final class SinhalaEngine {
         "aurudda": ["අවුරුද්ද"]
     ]
 
+    private var independentVowels: [(String, String)] = []
+    private var vowelSigns: [(String, String)] = []
+    private var consonants: [(String, String)] = []
+
     private var userDict: [String: String] = [:]
+    private(set) var customMappings = CustomMappings()
     private let sortedDictKeys: [String]
     private let learnedURL: URL
+    let customMappingsURL: URL
+    private var lastCustomMappingsModDate: Date?
 
     init() {
         self.sortedDictKeys = commonDictionary.keys.sorted()
@@ -585,7 +613,166 @@ final class SinhalaEngine {
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         let dir = appSupport.appendingPathComponent("PencilSinhala", isDirectory: true)
         self.learnedURL = dir.appendingPathComponent("learned.json")
+        self.customMappingsURL = dir.appendingPathComponent("custom_mappings.json")
         loadLearnedWords()
+        loadCustomMappings()
+        rebuildLookupTables()
+    }
+
+    // MARK: - Custom Mappings Management
+
+    private func rebuildLookupTables() {
+        consonants = mergeTable(defaults: defaultConsonants, overrides: customMappings.consonants)
+        independentVowels = mergeTable(defaults: defaultIndependentVowels, overrides: customMappings.vowels)
+        vowelSigns = mergeTable(defaults: defaultVowelSigns, overrides: customMappings.vowelSigns)
+    }
+
+    private func mergeTable(defaults: [(String, String)], overrides: [String: String]) -> [(String, String)] {
+        guard !overrides.isEmpty else { return defaults }
+        var dict: [String: String] = [:]
+        for (k, v) in defaults {
+            dict[k] = v
+        }
+        for (k, v) in overrides where !k.isEmpty {
+            dict[k] = v
+        }
+        // Preserve longest-match-first ordering, deterministic tie-break
+        return dict.sorted { lhs, rhs in
+            if lhs.key.count != rhs.key.count {
+                return lhs.key.count > rhs.key.count
+            }
+            return lhs.key < rhs.key
+        }
+    }
+
+    func reloadCustomMappingsIfChanged() {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: customMappingsURL.path),
+              let modDate = attrs[.modificationDate] as? Date else {
+            return
+        }
+        if lastCustomMappingsModDate != modDate {
+            loadCustomMappings()
+            rebuildLookupTables()
+        }
+    }
+
+    private func loadCustomMappings() {
+        guard let data = try? Data(contentsOf: customMappingsURL),
+              let decoded = try? JSONDecoder().decode(CustomMappings.self, from: data) else {
+            customMappings = CustomMappings()
+            return
+        }
+        customMappings = decoded
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: customMappingsURL.path),
+           let modDate = attrs[.modificationDate] as? Date {
+            lastCustomMappingsModDate = modDate
+        }
+    }
+
+    func saveCustomMappings(_ mappings: CustomMappings) {
+        customMappings = mappings
+        rebuildLookupTables()
+        let dir = customMappingsURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let data = try? encoder.encode(customMappings) {
+            try? data.write(to: customMappingsURL, options: .atomic)
+            if let attrs = try? FileManager.default.attributesOfItem(atPath: customMappingsURL.path),
+               let modDate = attrs[.modificationDate] as? Date {
+                lastCustomMappingsModDate = modDate
+            }
+        }
+    }
+
+    func ensureCustomMappingsFileExists() {
+        if !FileManager.default.fileExists(atPath: customMappingsURL.path) {
+            saveCustomMappings(customMappings)
+        }
+    }
+
+    func currentConsonantValue(for key: String) -> String {
+        reloadCustomMappingsIfChanged()
+        return consonants.first(where: { $0.0 == key })?.1 ?? ""
+    }
+
+    func currentVowelValue(for key: String) -> String {
+        reloadCustomMappingsIfChanged()
+        return independentVowels.first(where: { $0.0 == key })?.1 ?? ""
+    }
+
+    func setConsonantOverride(key: String, value: String) {
+        var next = customMappings
+        let defaultVal = defaultConsonants.first(where: { $0.0 == key })?.1
+        if value == defaultVal {
+            next.consonants.removeValue(forKey: key)
+        } else {
+            next.consonants[key] = value
+        }
+        saveCustomMappings(next)
+    }
+
+    func removeConsonantOverride(key: String) {
+        var next = customMappings
+        next.consonants.removeValue(forKey: key)
+        saveCustomMappings(next)
+    }
+
+    func setVowelOverride(key: String, independent: String, sign: String) {
+        var next = customMappings
+        let defInd = defaultIndependentVowels.first(where: { $0.0 == key })?.1
+        let defSign = defaultVowelSigns.first(where: { $0.0 == key })?.1
+        if independent == defInd && sign == defSign {
+            next.vowels.removeValue(forKey: key)
+            next.vowelSigns.removeValue(forKey: key)
+        } else {
+            next.vowels[key] = independent
+            next.vowelSigns[key] = sign
+        }
+        saveCustomMappings(next)
+    }
+
+    func removeVowelOverride(key: String) {
+        var next = customMappings
+        next.vowels.removeValue(forKey: key)
+        next.vowelSigns.removeValue(forKey: key)
+        saveCustomMappings(next)
+    }
+
+    func setWordOverride(key: String, value: String) {
+        let k = key.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !k.isEmpty, !value.isEmpty else { return }
+        var next = customMappings
+        next.words[k] = value
+        saveCustomMappings(next)
+    }
+
+    func removeWordOverride(key: String) {
+        var next = customMappings
+        next.words.removeValue(forKey: key.lowercased())
+        saveCustomMappings(next)
+    }
+
+    func resetCustomMappings() {
+        saveCustomMappings(CustomMappings())
+    }
+
+    func allCustomRuleEntries() -> [CustomRuleEntry] {
+        reloadCustomMappingsIfChanged()
+        var list: [CustomRuleEntry] = []
+        for (k, v) in customMappings.consonants.sorted(by: { $0.key < $1.key }) {
+            list.append(CustomRuleEntry(kind: .consonant, key: k, value: v, secondaryValue: ""))
+        }
+        let vowelKeys = Set(customMappings.vowels.keys).union(customMappings.vowelSigns.keys).sorted()
+        for k in vowelKeys {
+            let ind = customMappings.vowels[k] ?? ""
+            let sign = customMappings.vowelSigns[k] ?? ""
+            list.append(CustomRuleEntry(kind: .vowel, key: k, value: ind, secondaryValue: sign))
+        }
+        for (k, v) in customMappings.words.sorted(by: { $0.key < $1.key }) {
+            list.append(CustomRuleEntry(kind: .word, key: k, value: v, secondaryValue: ""))
+        }
+        return list
     }
 
     var learnedWordCount: Int {
@@ -646,7 +833,8 @@ final class SinhalaEngine {
     }
 
     func transliterateWord(_ word: String) -> String {
-        transliterateWord(word, options: VariantOptions())
+        reloadCustomMappingsIfChanged()
+        return transliterateWord(word, options: VariantOptions())
     }
 
     private func transliterateWord(_ word: String, options opts: VariantOptions) -> String {
@@ -735,11 +923,11 @@ final class SinhalaEngine {
             if let cons = matchPrefix(chars, at: i, table: consonants) {
                 var base = cons.value
 
-                if opts.dAsRetroflex && cons.key == "d" { base = "ඩ" }
+                if opts.flipD && cons.key == "d" { base = (base == "ඩ") ? "ද" : "ඩ" }
                 if opts.dhAsAspirated && cons.key == "dh" { base = "ධ" }
-                if opts.tAsDental && cons.key == "t" { base = "ත" }
-                if opts.lAsRetroflex && cons.key == "l" { base = "ළ" }
-                if opts.nAsRetroflex && cons.key == "n" { base = "ණ" }
+                if opts.flipT && cons.key == "t" { base = (base == "ට") ? "ත" : "ට" }
+                if opts.flipL && cons.key == "l" { base = (base == "ල") ? "ළ" : "ල" }
+                if opts.flipN && cons.key == "n" { base = (base == "න") ? "ණ" : "න" }
                 if opts.shAsRetroflex && cons.key == "sh" { base = "ෂ" }
                 if opts.mbAsCluster && cons.key == "mb" { base = "ම්බ" }
 
@@ -754,8 +942,8 @@ final class SinhalaEngine {
                     i += 1
                     if let afterR = matchPrefix(chars, at: i, table: vowelSigns) {
                         var sign = afterR.value
-                        if opts.eeAsLongI && afterR.key == "ee" { sign = "\u{0DD3}" }
-                        if opts.ooAsLongU && afterR.key == "oo" { sign = "\u{0DD6}" }
+                        if opts.flipEE && afterR.key == "ee" { sign = (sign == "\u{0DDA}") ? "\u{0DD3}" : "\u{0DDA}" }
+                        if opts.flipOO && afterR.key == "oo" { sign = (sign == "\u{0DDD}") ? "\u{0DD6}" : "\u{0DDD}" }
                         out += base + hal + zwj + "ර" + sign
                         i += afterR.key.count
                     } else {
@@ -785,8 +973,8 @@ final class SinhalaEngine {
                     i += 1
                     if let afterY = matchPrefix(chars, at: i, table: vowelSigns) {
                         var sign = afterY.value
-                        if opts.eeAsLongI && afterY.key == "ee" { sign = "\u{0DD3}" }
-                        if opts.ooAsLongU && afterY.key == "oo" { sign = "\u{0DD6}" }
+                        if opts.flipEE && afterY.key == "ee" { sign = (sign == "\u{0DDA}") ? "\u{0DD3}" : "\u{0DDA}" }
+                        if opts.flipOO && afterY.key == "oo" { sign = (sign == "\u{0DDD}") ? "\u{0DD6}" : "\u{0DDD}" }
                         out += base + hal + zwj + "ය" + sign
                         i += afterY.key.count
                     } else {
@@ -798,8 +986,8 @@ final class SinhalaEngine {
                 // Following vowel sign
                 if let vSign = matchPrefix(chars, at: i, table: vowelSigns) {
                     var sign = vSign.value
-                    if opts.eeAsLongI && vSign.key == "ee" { sign = "\u{0DD3}" }
-                    if opts.ooAsLongU && vSign.key == "oo" { sign = "\u{0DD6}" }
+                    if opts.flipEE && vSign.key == "ee" { sign = (sign == "\u{0DDA}") ? "\u{0DD3}" : "\u{0DDA}" }
+                    if opts.flipOO && vSign.key == "oo" { sign = (sign == "\u{0DDD}") ? "\u{0DD6}" : "\u{0DDD}" }
                     out += base + sign
                     i += vSign.key.count
                 } else {
@@ -811,8 +999,8 @@ final class SinhalaEngine {
             // 7. Independent Vowels
             if let indV = matchPrefix(chars, at: i, table: independentVowels) {
                 var ch = indV.value
-                if opts.eeAsLongI && indV.key == "ee" { ch = "ඊ" }
-                if opts.ooAsLongU && indV.key == "oo" { ch = "ඌ" }
+                if opts.flipEE && indV.key == "ee" { ch = (ch == "ඒ") ? "ඊ" : "ඒ" }
+                if opts.flipOO && indV.key == "oo" { ch = (ch == "ඕ") ? "ඌ" : "ඕ" }
                 out += ch
                 i += indV.key.count
                 continue
@@ -828,6 +1016,7 @@ final class SinhalaEngine {
 
     func getCandidates(_ rawWord: String, maxCandidates: Int = 6) -> [String] {
         guard !rawWord.isEmpty else { return [] }
+        reloadCustomMappingsIfChanged()
         let core = rawWord
         let lower = core.lowercased()
 
@@ -840,7 +1029,17 @@ final class SinhalaEngine {
             results.append(val)
         }
 
-        // 1. User-learned word wins #1
+        // 0. Explicit custom word override always wins #1
+        if let customWord = customMappings.words[lower] {
+            push(customWord)
+        }
+
+        // 0b. 3+ letter ALL-CAPS acronyms (e.g. PDF, API, URL, CEO, HTML) default to English #1
+        if core.count >= 3 && core.allSatisfy({ $0.isASCII && $0.isUppercase }) {
+            push(core)
+        }
+
+        // 1. User-learned word wins next
         if let learned = userDict[lower] {
             push(learned)
         }
@@ -873,7 +1072,7 @@ final class SinhalaEngine {
             push(transliterateWord(core, options: o))
         }
         if core.contains("d") && !core.contains("dh") {
-            var o = VariantOptions(); o.dAsRetroflex = true
+            var o = VariantOptions(); o.flipD = true
             push(transliterateWord(core, options: o))
         }
         if core.contains("dh") {
@@ -881,15 +1080,15 @@ final class SinhalaEngine {
             push(transliterateWord(core, options: o))
         }
         if core.contains("t") && !core.contains("th") {
-            var o = VariantOptions(); o.tAsDental = true
+            var o = VariantOptions(); o.flipT = true
             push(transliterateWord(core, options: o))
         }
         if core.contains("ee") {
-            var o = VariantOptions(); o.eeAsLongI = true
+            var o = VariantOptions(); o.flipEE = true
             push(transliterateWord(core, options: o))
         }
         if core.contains("oo") {
-            var o = VariantOptions(); o.ooAsLongU = true
+            var o = VariantOptions(); o.flipOO = true
             push(transliterateWord(core, options: o))
         }
         if core.contains("sh") {
@@ -897,11 +1096,11 @@ final class SinhalaEngine {
             push(transliterateWord(core, options: o))
         }
         if core.contains("l") {
-            var o = VariantOptions(); o.lAsRetroflex = true
+            var o = VariantOptions(); o.flipL = true
             push(transliterateWord(core, options: o))
         }
         if core.contains("n") {
-            var o = VariantOptions(); o.nAsRetroflex = true
+            var o = VariantOptions(); o.flipN = true
             push(transliterateWord(core, options: o))
         }
         if core.contains("mb") {
@@ -923,12 +1122,21 @@ final class SinhalaEngine {
         }
 
         // 6. Prefix dictionary autocomplete
-        if lower.count >= 2 && results.count < maxCandidates {
+        if lower.count >= 2 && results.count < maxCandidates - 1 {
             for key in sortedDictKeys {
-                if results.count >= maxCandidates { break }
+                if results.count >= maxCandidates - 1 { break }
                 if key.hasPrefix(lower) && key != lower, let first = commonDictionary[key]?.first {
                     push(first)
                 }
+            }
+        }
+
+        // 7. Always offer raw English word as the last candidate so picking it learns it as English
+        if !seen.contains(core) {
+            if results.count >= maxCandidates {
+                results[maxCandidates - 1] = core
+            } else {
+                results.append(core)
             }
         }
 

@@ -26,6 +26,7 @@ enum EngineTests {
 
         let engine = SinhalaEngine()
         engine.clearLearnedWords()
+        engine.resetCustomMappings()
 
         print("\nPencil Sinhala macOS — Swift Engine & FM Converter Tests\n")
 
@@ -50,15 +51,33 @@ enum EngineTests {
         expectEqual(engine.transliterateWord("koo"), "කෝ", "koo")
         expectEqual(engine.transliterateWord("tha"), "ත", "dental tha")
         expectEqual(engine.transliterateWord("ta"), "ට", "retroflex ta")
-        expectEqual(engine.transliterateWord("da"), "ද", "dental da")
-        expectEqual(engine.transliterateWord("Da"), "ඩ", "retroflex Da")
+        expectEqual(engine.transliterateWord("da"), "ඩ", "retroflex da")
+        expectEqual(engine.transliterateWord("dha"), "ද", "dental dha")
+        expectEqual(engine.transliterateWord("Da"), "ඪ", "aspirated retroflex Da")
+        expectEqual(engine.transliterateWord("Dha"), "ධ", "aspirated dental Dha")
+        expectEqual(engine.getCandidates("da").first ?? "", "ඩ", "candidate #1 for da")
+        expectTrue(engine.getCandidates("da").contains("ද"), "candidate #2 for da includes ද")
         expectEqual(engine.transliterateWord("Na"), "ණ", "retroflex Na")
         expectEqual(engine.transliterateWord("La"), "ළ", "retroflex La")
+
+        // Custom mapping overrides (live editability)
+        engine.setConsonantOverride(key: "d", value: "ද")
+        expectEqual(engine.transliterateWord("da"), "ද", "custom override d -> ද")
+        expectTrue(engine.getCandidates("da").contains("ඩ"), "flipped alternate includes ඩ when d -> ද")
+        engine.setWordOverride(key: "sl", value: "ශ්‍රී ලංකාව")
+        expectEqual(engine.getCandidates("sl").first ?? "", "ශ්‍රී ලංකාව", "custom word override sl")
+        engine.resetCustomMappings()
+        expectEqual(engine.transliterateWord("da"), "ඩ", "reset restores default d -> ඩ")
+
+        // Mixed English-in-Sinhala helpers
+        expectEqual(engine.getCandidates("PDF").first ?? "", "PDF", "ALL-CAPS acronym PDF stays English #1")
+        expectEqual(engine.getCandidates("meeting").last ?? "", "meeting", "raw English word offered as last candidate")
 
         // Conjuncts & Sanyaka
         expectEqual(engine.transliterateWord("pra"), "ප්\u{200D}ර", "rakaransaya pra")
         expectEqual(engine.transliterateWord("shrii"), "ශ්\u{200D}රී", "shrii")
-        expectEqual(engine.transliterateWord("vidyaawa"), "විද්\u{200D}යාව", "yansaya vidyaawa")
+        expectEqual(engine.transliterateWord("vidhyaawa"), "විද්\u{200D}යාව", "yansaya vidhyaawa")
+        expectEqual(engine.getCandidates("vidyaawa").first ?? "", "විද්\u{200D}යාව", "dict vidyaawa")
         expectEqual(engine.transliterateWord("akshara"), "අක්ෂර", "ksha akshara")
         expectEqual(engine.transliterateWord("ganga"), "ගඟ", "sanyaka ganga")
         expectEqual(engine.transliterateWord("mang"), "මං", "anusvara mang")

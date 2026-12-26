@@ -290,7 +290,7 @@ private final class CandidateContentView: NSView {
         NSColor(white: 0.0, alpha: 0.22).setFill()
         NSBezierPath(rect: NSRect(x: 1, y: footerY, width: bounds.width - 2, height: footerHeight + 1)).fill()
 
-        let hint = "Space/Enter: commit • ↑↓/1-\(candidates.count) • Esc: English" as NSString
+        let hint = "Space: Sinhala • ⇧Space/Esc: English • ↑↓/1-\(candidates.count)" as NSString
         hint.draw(
             at: NSPoint(x: horizontalPad, y: footerY + 3),
             withAttributes: [
